@@ -217,6 +217,13 @@
   .pick button { font: inherit; font-size: 13px; font-weight: 600; color: var(--forest-2); background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 12px 8px; cursor: pointer; }
   .pick button[aria-pressed="true"] { background: var(--forest); color: #fff; border-color: var(--forest); }
   .gate-btn { margin-top: 22px; }
+  .gate-form { display: grid; gap: 12px; margin-top: 22px; }
+  .gate-field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--forest-2); }
+  .gate-field[hidden] { display: none; }
+  .gate-err { min-height: 0; margin: 0; font-size: 13px; color: #8A2E22; }
+  .gate-err:empty { display: none; }
+  .gate-link { font: inherit; font-size: 13px; color: var(--forest-2); background: none; border: 0; text-decoration: underline; cursor: pointer; justify-self: center; }
+  .gate-form .gate-btn { margin-top: 4px; }
   .demo-note { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; background: var(--paper); border-radius: 12px; padding: 10px 12px; }
 
   /* Espaces connectés */
@@ -326,6 +333,7 @@
     <div class="nav-right">
       <span class="space-chip hidden-el" id="space-chip"></span>
       <button class="btn btn-ghost btn-sm hidden-el" id="btn-changer" data-go="accueil">Changer d'espace</button>
+      <button class="btn btn-ghost btn-sm hidden-el" id="btn-logout" type="button">Se déconnecter</button>
       <div class="dropdown">
         <button class="btn btn-line btn-sm" id="dd-btn" aria-expanded="false" aria-controls="dd-menu" aria-haspopup="true">Espaces ▾</button>
         <div class="dropdown-menu" id="dd-menu" role="menu">
@@ -515,7 +523,7 @@
   <div class="gate-card">
     <span class="label">Accès à votre espace</span>
     <h2 style="margin-top:10px;">Connexion ou inscription</h2>
-    <p class="sub">Aucune information n'est demandée pendant la démonstration.</p>
+    <p class="sub">Votre accès est protégé par un e-mail et un mot de passe.</p>
     <div class="tabs" role="tablist" aria-label="Connexion ou inscription">
       <button role="tab" data-mode="connexion" aria-selected="true">Connexion</button>
       <button role="tab" data-mode="inscription" aria-selected="false">Inscription</button>
@@ -526,8 +534,14 @@
       <button type="button" data-pick="famille" aria-pressed="false">Espace Famille</button>
       <button type="button" data-pick="admin" aria-pressed="false">Cockpit Admin</button>
     </div>
-    <button class="btn btn-forest btn-block gate-btn" id="gate-enter">Accéder à mon espace</button>
-    <div class="demo-note">Démonstration : l'accès s'ouvre directement, sans mot de passe ni e-mail.</div>
+    <form id="gate-form" class="gate-form" novalidate>
+      <label class="gate-field" id="gf-prenom" hidden>Prénom<input class="input" id="g-prenom" autocomplete="given-name" placeholder="Claire"></label>
+      <label class="gate-field">E-mail<input class="input" id="g-email" type="email" autocomplete="email" placeholder="vous@exemple.fr" required></label>
+      <label class="gate-field">Mot de passe<input class="input" id="g-pw" type="password" autocomplete="current-password" placeholder="8 caractères minimum" required minlength="8"></label>
+      <p class="gate-err" id="g-err" role="alert"></p>
+      <button class="btn btn-forest btn-block gate-btn" id="gate-enter" type="submit">Accéder à mon espace</button>
+      <button class="gate-link" type="button" id="g-forgot">Mot de passe oublié ?</button>
+    </form>
   </div>
 </div>
 
@@ -1186,6 +1200,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/compte.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt0 = (n) => Math.round(n).toLocaleString('fr-FR');
@@ -1281,15 +1296,66 @@ function setMode(m) {
   modeAuth = m;
   document.querySelectorAll('[data-mode]').forEach(t => t.setAttribute('aria-selected', String(t.dataset.mode === m)));
   $('gate-enter').textContent = m === 'inscription' ? 'Créer mon accès et entrer' : 'Accéder à mon espace';
+  $('gf-prenom').hidden = m !== 'inscription';
+  $('g-pw').setAttribute('autocomplete', m === 'inscription' ? 'new-password' : 'current-password');
+  $('g-err').textContent = '';
 }
 function updatePick() {
   document.querySelectorAll('[data-pick]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pick === pickSpace)));
 }
 document.querySelectorAll('[data-mode]').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
 document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => { pickSpace = b.dataset.pick; updatePick(); }));
-$('gate-enter').addEventListener('click', () => {
-  toast(modeAuth === 'inscription' ? 'Accès créé (démonstration)' : 'Connexion réussie (démonstration)');
-  enterSpace(pickSpace);
+/* ===================== COMPTES (base FAUCONDEV) ===================== */
+function gateErr(m) { $('g-err').textContent = m || ''; }
+function marquerConnecte(on) {
+  session = on;
+  $('btn-logout').classList.toggle('hidden-el', !on);
+  document.querySelectorAll('[data-auth="connexion"]').forEach(b => b.classList.toggle('hidden-el', on));
+}
+async function enregistrerProfil(prenom, espace) {
+  try { await FostaCompte.ecrireLigne('profils', { prenom: prenom || null, espace }); } catch (e) {}
+}
+$('gate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('g-email').value.trim(), pw = $('g-pw').value, prenom = $('g-prenom').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { gateErr('Saisissez une adresse e-mail valide.'); $('g-email').focus(); return; }
+  if (pw.length < 8) { gateErr('Le mot de passe doit faire au moins 8 caractères.'); $('g-pw').focus(); return; }
+  gateErr('');
+  const btn = $('gate-enter'); btn.disabled = true;
+  try {
+    if (modeAuth === 'inscription') {
+      const res = await FostaCompte.inscrire(email, pw, { prenom, espace: pickSpace });
+      if (res.confirmer) { setMode('connexion'); toast('Compte créé. Confirmez votre adresse avec le lien reçu par e-mail, puis connectez-vous.'); return; }
+      await enregistrerProfil(prenom, pickSpace);
+      toast('Accès créé. Bienvenue sur FOSTA.');
+    } else {
+      await FostaCompte.connecter(email, pw);
+      toast('Connexion réussie.');
+    }
+    $('g-pw').value = '';
+    marquerConnecte(true);
+    enterSpace(pickSpace);
+  } catch (x) {
+    gateErr(x.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('g-forgot').addEventListener('click', async () => {
+  const email = $('g-email').value.trim();
+  if (!email) { gateErr("Saisissez d'abord votre e-mail."); return; }
+  try { await FostaCompte.reinitialiser(email); toast('Lien de réinitialisation envoyé à ' + email + '.'); } catch (x) { gateErr(x.message); }
+});
+$('btn-logout').addEventListener('click', async () => {
+  await FostaCompte.deconnecter();
+  marquerConnecte(false);
+  goAccueil();
+  toast('Vous êtes déconnecté.');
+});
+FostaCompte.session().then(async (s) => {
+  if (!s) return;
+  marquerConnecte(true);
+  try { const p = await FostaCompte.lireLigne('profils'); if (p && SPACES[p.espace]) pickSpace = p.espace; } catch (e) {}
 });
 document.querySelectorAll('[data-auth]').forEach(b => b.addEventListener('click', () => {
   setDropdown(false);

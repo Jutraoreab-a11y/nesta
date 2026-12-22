@@ -543,6 +543,7 @@
       <label class="gate-field">Mot de passe<input class="input" id="g-pw" type="password" autocomplete="current-password" placeholder="8 caractères minimum" required minlength="8"></label>
       <p class="gate-err" id="g-err" role="alert"></p>
       <button class="btn btn-forest btn-block gate-btn" id="gate-enter" type="submit">Accéder à mon espace</button>
+      <button class="btn btn-line btn-block" type="button" id="g-google">Continuer avec Google</button>
       <button class="gate-link" type="button" id="g-forgot">Mot de passe oublié ?</button>
     </form>
   </div>
@@ -1349,17 +1350,29 @@ $('g-forgot').addEventListener('click', async () => {
   if (!email) { gateErr("Saisissez d'abord votre e-mail."); return; }
   try { await FostaCompte.reinitialiser(email); toast('Lien de réinitialisation envoyé à ' + email + '.'); } catch (x) { gateErr(x.message); }
 });
+$('g-google').addEventListener('click', async () => {
+  try { localStorage.setItem('fosta-espace', pickSpace); } catch (e) {}
+  $('g-google').disabled = true;
+  try { await FostaCompte.google(); } catch (x) { gateErr(x.message); $('g-google').disabled = false; }
+});
 $('btn-logout').addEventListener('click', async () => {
   await FostaCompte.deconnecter();
   marquerConnecte(false);
   goAccueil();
   toast('Vous êtes déconnecté.');
 });
-FostaCompte.session().then(async (s) => {
+FostaCompte.retourGoogle().then(async (g) => {
+  const s = g ? g.session : await FostaCompte.session();
   if (!s) return;
   marquerConnecte(true);
-  try { const p = await FostaCompte.lireLigne('profils'); if (p && SPACES[p.espace]) pickSpace = p.espace; } catch (e) {}
-});
+  let profil = null, lu = false;
+  try { profil = await FostaCompte.lireLigne('profils'); lu = true; if (profil && SPACES[profil.espace]) pickSpace = profil.espace; } catch (e) {}
+  if (!g) return;
+  try { const choisi = localStorage.getItem('fosta-espace'); localStorage.removeItem('fosta-espace'); if (SPACES[choisi]) pickSpace = choisi; } catch (e) {}
+  if (lu && !profil) await enregistrerProfil(((s.user && s.user.user_metadata && s.user.user_metadata.name) || '').split(' ')[0], pickSpace);
+  toast('Connexion réussie.');
+  enterSpace(pickSpace);
+}).catch((x) => { openGate(pickSpace, 'connexion'); gateErr(x.message); });
 document.querySelectorAll('[data-auth]').forEach(b => b.addEventListener('click', () => {
   setDropdown(false);
   if (session && currentSpace) { enterSpace(currentSpace); return; }

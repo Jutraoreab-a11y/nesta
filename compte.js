@@ -28,7 +28,7 @@
   function messageErreur(j, defaut) {
     var m = (j && (j.msg || j.error_description || j.message || j.error)) || "";
     if (/invalid login|invalid_grant|invalid credentials/i.test(m)) return "E-mail ou mot de passe incorrect.";
-    if (/already registered|already exists|user_already_exists/i.test(m)) return "Un compte existe déjà avec cet e-mail. Connectez-vous.";
+    if (/rate.?limit|too many|only request this after|trop de/i.test(m + " " + ((j && (j.error_code || j.code)) || ""))) return "Trop de tentatives. Patientez quelques minutes.";
     if (/not confirmed/i.test(m)) return "Confirmez d'abord votre adresse avec le lien reçu par e-mail.";
     if (/password/i.test(m)) return "Mot de passe refusé : choisissez-en un plus long.";
     return defaut;
@@ -46,6 +46,8 @@
     return appel("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email: email, password: motDePasse, data: donnees || {} }) })
       .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
       .then(function (x) {
+        // Même réponse que l'adresse soit connue ou non : on ne révèle pas qui a un compte.
+        if (/already registered|already exists|user_already_exists/i.test(JSON.stringify(x.j))) return { session: null, confirmer: true };
         if (!x.r.ok) throw new Error(messageErreur(x.j, "Inscription impossible pour le moment."));
         if (x.j.access_token) return { session: garder(x.j), confirmer: false };
         return { session: null, confirmer: true, user: x.j.user || x.j };
@@ -61,11 +63,12 @@
       });
   }
 
-  // Connexion Google : départ vers Google, puis retour avec la session dans l'adresse (#access_token=…).
+  // Retour de Google ou d'un lien reçu par e-mail : la session est dans l'adresse (#access_token=…&type=…).
   var RETOUR = null;
   try {
-    if (/[?&]google=1/.test(location.search)) {
-      RETOUR = new URLSearchParams(location.hash.slice(1));
+    var frag = new URLSearchParams(location.hash.slice(1)), req = new URLSearchParams(location.search);
+    if (frag.get("access_token") || frag.get("error") || req.get("google") || req.get("error")) {
+      RETOUR = { q: frag.get("access_token") || frag.get("error") ? frag : req, google: !!req.get("google") };
       history.replaceState(null, "", location.pathname);
     }
   } catch (e) {}
@@ -75,24 +78,31 @@
       location.href = c.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(location.origin + "/?google=1");
     });
   }
-  // null si la page n'est pas un retour de Google ; sinon { session, nouveau }.
-  function retourGoogle() {
-    var q = RETOUR; RETOUR = null;
-    if (!q) return Promise.resolve(null);
-    var jeton = q.get("access_token");
-    if (!jeton) return Promise.reject(new Error(q.get("error_description") || "La connexion Google n'a pas abouti. Réessayez."));
+  // null si la page n'est pas un retour ; sinon { session, type } (google, signup, recovery…).
+  function retourLien() {
+    var ret = RETOUR; RETOUR = null;
+    if (!ret) return Promise.resolve(null);
+    var q = ret.q, jeton = q.get("access_token");
+    var echec = ret.google ? "La connexion Google n'a pas abouti. Réessayez." : "Ce lien n'est plus valable. Demandez-en un nouveau.";
+    if (!jeton) return Promise.reject(new Error(echec));
     return appel("/auth/v1/user", { headers: { Authorization: "Bearer " + jeton } })
-      .then(function (r) { if (!r.ok) throw new Error("La connexion Google n'a pas abouti. Réessayez."); return r.json(); })
+      .then(function (r) { if (!r.ok) throw new Error(echec); return r.json(); })
       .then(function (u) {
         var s = garder({ access_token: jeton, refresh_token: q.get("refresh_token"), expires_in: Number(q.get("expires_in")) || 3600, user: u });
-        return { session: s, nouveau: Date.now() - new Date(u.created_at).getTime() < 120000 };
+        return { session: s, type: ret.google ? "google" : q.get("type") || "lien" };
       });
+  }
+  function changerMotDePasse(motDePasse) {
+    return session().then(function (s) {
+      if (!s) throw new Error("Ce lien n'est plus valable. Demandez-en un nouveau.");
+      return appel("/auth/v1/user", { method: "PUT", headers: { Authorization: "Bearer " + s.access_token }, body: JSON.stringify({ password: motDePasse }) });
+    }).then(function (r) { if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(messageErreur(j, "Enregistrement impossible pour le moment.")); }); });
   }
 
   function reinitialiser(email) {
     return config().then(function (c) {
       return appel("/auth/v1/recover", { method: "POST", body: JSON.stringify({ email: email, redirect_to: location.origin + "/" }) });
-    }).then(function (r) { if (!r.ok) throw new Error("Envoi impossible pour le moment."); });
+    }).then(function (r) { if (r.status === 429) throw new Error("Trop de tentatives. Patientez quelques minutes."); if (!r.ok) throw new Error("Envoi impossible pour le moment."); });
   }
 
   // Session valide (rafraîchie si besoin), ou null.
@@ -136,7 +146,7 @@
   }
 
   window.FostaCompte = {
-    config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser, google: google, retourGoogle: retourGoogle,
+    config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser, google: google, retourLien: retourLien, changerMotDePasse: changerMotDePasse,
     session: session, deconnecter: deconnecter, lireLigne: lireLigne, ecrireLigne: ecrireLigne,
     utilisateur: function () { var s = lire(); return s && s.user; },
   };

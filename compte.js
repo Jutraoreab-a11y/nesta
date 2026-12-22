@@ -125,29 +125,40 @@
   }
 
   // Lecture et écriture des tables de l'utilisateur (protégées par la RLS).
-  function lireLigne(table) {
+  function base(chemin, opts) {
     return session().then(function (s) {
-      if (!s) return null;
-      return appel("/rest/v1/" + table + "?select=*&user_id=eq." + encodeURIComponent(s.user && s.user.id || ""), { headers: { Authorization: "Bearer " + s.access_token } })
-        .then(function (r) { if (!r.ok) throw new Error("Lecture " + r.status); return r.json(); })
-        .then(function (rows) { return rows[0] || null; });
+      if (!s) throw new Error("Votre session a expiré. Reconnectez-vous.");
+      var o = opts || {};
+      return appel("/rest/v1/" + chemin, Object.assign({}, o, { headers: Object.assign({ Authorization: "Bearer " + s.access_token }, o.headers || {}) }));
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null;
+        try { j = t ? JSON.parse(t) : null; } catch (e) {}
+        // P0001 : message écrit par nos propres règles en base, en français.
+        if (!r.ok) throw new Error(j && j.code === "P0001" ? j.message : r.status === 429 ? "Trop de demandes. Patientez un instant." : "Action impossible pour le moment.");
+        return j;
+      });
     });
+  }
+  function moi() { var s = lire(); return (s && s.user && s.user.id) || ""; }
+  function lister(table, requete) { return base(table + "?" + requete); }
+  function lireLigne(table) {
+    if (!lire()) return Promise.resolve(null);
+    return lister(table, "select=*&user_id=eq." + encodeURIComponent(moi())).then(function (l) { return l[0] || null; });
+  }
+  function envoyer(chemin, methode, corps, prefer) {
+    return base(chemin, { method: methode, headers: { Prefer: prefer || "return=minimal" }, body: JSON.stringify(corps) });
   }
   function ecrireLigne(table, ligne) {
-    return session().then(function (s) {
-      if (!s) throw new Error("Session expirée");
-      var row = Object.assign({ user_id: s.user && s.user.id }, ligne);
-      return appel("/rest/v1/" + table + "?on_conflict=user_id", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + s.access_token, Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(row),
-      }).then(function (r) { if (!r.ok) throw new Error("Écriture " + r.status); });
-    });
+    return envoyer(table + "?on_conflict=user_id", "POST", Object.assign({ user_id: moi() }, ligne), "resolution=merge-duplicates,return=minimal");
   }
+  function inserer(table, ligne) { return envoyer(table, "POST", ligne); }
+  function modifier(table, filtre, ligne) { return envoyer(table + "?" + filtre, "PATCH", ligne); }
+  function rpc(nom, args) { return envoyer("rpc/" + nom, "POST", args); }
 
   window.FostaCompte = {
     config: config, inscrire: inscrire, connecter: connecter, reinitialiser: reinitialiser, google: google, retourLien: retourLien, changerMotDePasse: changerMotDePasse,
-    session: session, deconnecter: deconnecter, lireLigne: lireLigne, ecrireLigne: ecrireLigne,
+    session: session, deconnecter: deconnecter, lireLigne: lireLigne, ecrireLigne: ecrireLigne, lister: lister, inserer: inserer, modifier: modifier, rpc: rpc,
     utilisateur: function () { var s = lire(); return s && s.user; },
   };
 })();

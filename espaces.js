@@ -225,6 +225,23 @@ const boutonStatut = (table, id, statut, texte, cls) => el('button', {
   class: 'btn btn-sm ' + cls, type: 'button',
   onclick: (e) => agir(e.currentTarget, async () => { await FostaCompte.modifier(table, `user_id=eq.${id}`, { statut }); await chargerAdmin(); }),
 }, texte);
+/* Refus : le motif est obligatoire et arrive dans la messagerie de la personne. */
+const boutonRefus = (table, id) => {
+  const bouton = el('button', { class: 'btn btn-sm btn-line', type: 'button', onclick: () => { bouton.hidden = true; form.hidden = false; champ.focus(); } }, 'Refuser');
+  const champ = el('textarea', { rows: 3, maxlength: 800, 'aria-label': 'Motif du refus, envoyé à la personne', placeholder: 'Motif du refus, envoyé à la personne' });
+  const form = el('div', { hidden: true }, champ, el('div', { class: 'actions' },
+    el('button', { class: 'btn btn-sm btn-line', type: 'button', onclick: () => { form.hidden = true; bouton.hidden = false; } }, 'Revenir'),
+    el('button', { class: 'btn btn-sm btn-forest', type: 'button', onclick: (e) => {
+      const motif = champ.value.trim();
+      if (motif.length < 10) { champ.focus(); return champ.setCustomValidity('Écrivez au moins 10 caractères.'), champ.reportValidity(), champ.setCustomValidity(''); }
+      agir(e.currentTarget, async () => {
+        await FostaCompte.inserer('messages', { compte_id: id, de_fosta: true, texte: `Votre dossier n'est pas accepté. Motif : ${motif} Vous pouvez répondre ici.` });
+        await FostaCompte.modifier(table, `user_id=eq.${id}`, { statut: 'refusee' });
+        await chargerAdmin();
+      });
+    } }, 'Confirmer le refus')));
+  return el('div', {}, bouton, form);
+};
 const resumePlan = (p) => p.map((j, i) => [JOURS[i], CRENEAUX.filter((c) => Number(j[c])).map((c) => `${c.toLowerCase()} ${nbH(Number(j[c]))}`).join(', ')]).filter((x) => x[1]).map((x) => x.join(' : ')).join(' · ');
 const dossier = (titre, statut, lignes, boutons) => el('div', { class: 'dossier' },
   el('div', { class: 'head-row' }, el('b', {}, titre), pastille(statut)), ...lignes.filter(Boolean).map((t) => el('p', { class: 'muted' }, t)), el('div', { class: 'actions' }, ...boutons));
@@ -244,10 +261,10 @@ async function chargerAdmin() {
     $('k-h').textContent = nbH(sum(int.filter((i) => i.statut === 'terminee').map((i) => duree(i.debut_reel, i.fin_reel))));
     $('ad-dem').replaceChildren(...(dem.length ? dem.map((d) => dossier(`${d.prenom} · ${d.ville}`, d.statut,
       [d.adresse, resumePlan(d.plan), `Reste à charge estimé : ${eur(estimer(d.plan, Number(d.apa), Number(d.autre)).reste)} par mois`],
-      [d.statut !== 'acceptee' && boutonStatut('demandes', d.user_id, 'acceptee', 'Accepter', 'btn-forest'), d.statut !== 'refusee' && boutonStatut('demandes', d.user_id, 'refusee', 'Refuser', 'btn-line')].filter(Boolean))) : [vide('Aucune demande reçue.')]));
+      [d.statut !== 'acceptee' && boutonStatut('demandes', d.user_id, 'acceptee', 'Accepter', 'btn-forest'), d.statut !== 'refusee' && boutonRefus('demandes', d.user_id)].filter(Boolean))) : [vide('Aucune demande reçue.')]));
     $('ad-can').replaceChildren(...(can.length ? can.map((c) => dossier(`${c.prenom} · ${c.ville}`, c.statut,
       [c.diplome && 'Diplôme : ' + c.diplome, c.experience && 'Expérience : ' + c.experience, c.disponibilites && 'Disponibilités : ' + c.disponibilites],
-      [c.statut !== 'validee' && boutonStatut('candidatures', c.user_id, 'validee', 'Valider', 'btn-forest'), c.statut !== 'refusee' && boutonStatut('candidatures', c.user_id, 'refusee', 'Refuser', 'btn-line')].filter(Boolean))) : [vide('Aucune candidature reçue.')]));
+      [c.statut !== 'validee' && boutonStatut('candidatures', c.user_id, 'validee', 'Valider', 'btn-forest'), c.statut !== 'refusee' && boutonRefus('candidatures', c.user_id)].filter(Boolean))) : [vide('Aucune candidature reçue.')]));
     remplir($('i-fam'), dem.filter((d) => d.statut === 'acceptee').map((d) => [d.user_id, `${d.prenom} · ${d.ville}`]), 'Aucune demande acceptée');
     remplir($('i-aux'), can.filter((c) => c.statut === 'validee').map((c) => [c.user_id, `${c.prenom} · ${c.ville}`]), 'Aucune candidature validée');
     $('ad-int').replaceChildren(...(int.length ? int.map((i) => el('div', { class: 'row' },

@@ -187,6 +187,8 @@
   details p { color: var(--muted); margin-top: 12px; font-size: 15px; }
 
   /* Footer XXL */
+  .foot-links button { min-height: 36px; }
+  @media (pointer: coarse) { .foot-links button { min-height: 44px; } }
   footer.big { margin-top: 40px; background: var(--fond); color: #fff; border-radius: 36px 36px 0 0; padding: 64px clamp(20px, 4vw, 48px) 28px; overflow: hidden; }
   .big-brand { font-family: "Playfair Display", serif; font-weight: 700; line-height: .85; letter-spacing: -0.04em; font-size: clamp(110px, 26vw, 360px); color: var(--gold-light); margin: 0; white-space: nowrap; text-align: center; user-select: none; }
   .foot-slogan { margin-top: 36px; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; align-items: flex-end; }

@@ -7,7 +7,8 @@ import { GET as config } from "./api/config.mjs";
 const HTML = "text/html; charset=utf-8", JS = "text/javascript; charset=utf-8";
 // Seuls ces fichiers sont publics : tout le reste du dépôt répond 404.
 const FICHIERS = Object.fromEntries(
-  [["/", "index.html", HTML], ["/app.js", "app.js", JS], ["/compte.js", "compte.js", JS], ["/espaces.js", "espaces.js", JS]].map(([url, nom, type]) => {
+  [["/", "index.html", HTML], ["/app.js", "app.js", JS], ["/compte.js", "compte.js", JS], ["/espaces.js", "espaces.js", JS],
+   ["/favicon.ico", "favicon.ico", "image/x-icon"], ["/icon-192.png", "icon-192.png", "image/png"], ["/apple-touch-icon.png", "apple-touch-icon.png", "image/png"]].map(([url, nom, type]) => {
     const brut = readFileSync(new URL(nom, import.meta.url));
     return [url, { type, brut, gz: gzipSync(brut) }];
   }),
